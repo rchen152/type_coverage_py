@@ -37,7 +37,7 @@ def get_type_checker_versions() -> dict[str, str]:
 
     version_commands = {
         "pyright": ["pyright", "--version"],
-        "pyrefly": ["pyrefly", "--version"],
+        "pyrefly": [_CHECKER_BINARY_OVERRIDE or "pyrefly", "--version"],
         "ty": ["ty", "--version"],
         "zuban": ["zuban", "--version"],
     }
@@ -187,6 +187,9 @@ TYPE_CHECKER_COMMANDS: dict[str, str] = {
 
 DEFAULT_TYPE_CHECKERS: list[str] = ["pyright", "pyrefly", "ty", "zuban"]
 
+# Override binary path for a checker (set via --checker-binary).
+_CHECKER_BINARY_OVERRIDE: str | None = None
+
 
 def load_packages_from_install_envs(
     limit: int | None = None,
@@ -315,6 +318,10 @@ def find_type_checker_command(checker: str) -> str | None:
     """
     if checker not in TYPE_CHECKER_COMMANDS:
         return None
+
+    if _CHECKER_BINARY_OVERRIDE is not None:
+        cmd_parts = TYPE_CHECKER_COMMANDS[checker].split()
+        return _CHECKER_BINARY_OVERRIDE + " " + " ".join(cmd_parts[1:])
 
     cmd_parts = TYPE_CHECKER_COMMANDS[checker].split()
     executable = cmd_parts[0]
@@ -964,6 +971,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Seconds to wait after initialization before sending definition "
         "requests. Gives the server time to index/analyze (default: 30).",
     )
+    parser.add_argument(
+        "--checker-binary", type=str, default=None,
+        help="Path to a custom checker binary (overrides the default binary for the checker)",
+    )
 
     return parser.parse_args(argv)
 
@@ -978,6 +989,8 @@ def main(argv: list[str] | None = None) -> int:
         Exit code (0 for success).
     """
     args = parse_args(argv)
+    global _CHECKER_BINARY_OVERRIDE
+    _CHECKER_BINARY_OVERRIDE = args.checker_binary
 
     run_daily_benchmark(
         package_limit=args.packages,

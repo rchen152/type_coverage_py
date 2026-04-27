@@ -37,6 +37,9 @@ DEFAULT_TIMEOUT: int = 300
 # Max RSS before killing (MB). Ubuntu CI has 7GB; 4GB leaves headroom.
 DEFAULT_MEMORY_LIMIT_MB: int = 4096
 
+# Override binary path for a checker (set via --checker-binary).
+_CHECKER_BINARY_OVERRIDE: str | None = None
+
 
 # ---------------------------------------------------------------------------
 # TypedDicts for structured output
@@ -368,6 +371,18 @@ def load_install_envs(
 
 
 # ---------------------------------------------------------------------------
+# Binary resolution
+# ---------------------------------------------------------------------------
+
+
+def _resolve_binary(checker: str) -> str:
+    """Return the binary name/path for *checker*, respecting the override."""
+    if _CHECKER_BINARY_OVERRIDE is not None:
+        return _CHECKER_BINARY_OVERRIDE
+    return checker
+
+
+# ---------------------------------------------------------------------------
 # Type checker version detection
 # ---------------------------------------------------------------------------
 
@@ -376,11 +391,11 @@ def get_type_checker_versions() -> dict[str, str]:
     """Get version strings for all type checkers."""
     versions: dict[str, str] = {}
     version_commands: dict[str, list[str]] = {
-        "pyright": ["pyright", "--version"],
-        "pyrefly": ["pyrefly", "--version"],
-        "ty": ["ty", "--version"],
-        "mypy": ["mypy", "--version"],
-        "zuban": ["zuban", "--version"],
+        "pyright": [_resolve_binary("pyright"), "--version"],
+        "pyrefly": [_resolve_binary("pyrefly"), "--version"],
+        "ty": [_resolve_binary("ty"), "--version"],
+        "mypy": [_resolve_binary("mypy"), "--version"],
+        "zuban": [_resolve_binary("zuban"), "--version"],
     }
     for name, cmd in version_commands.items():
         try:
@@ -414,15 +429,7 @@ def is_type_checker_available(checker: str) -> bool:
         )
         return result.returncode == 0
 
-    cmd_map: dict[str, str] = {
-        "pyright": "pyright",
-        "pyrefly": "pyrefly",
-        "ty": "ty",
-        "zuban": "zuban",
-    }
-    binary = cmd_map.get(checker)
-    if not binary:
-        return False
+    binary = _resolve_binary(checker)
     which_cmd = "where" if sys.platform == "win32" else "which"
     result = subprocess.run([which_cmd, binary], capture_output=True)
     return result.returncode == 0
@@ -624,15 +631,15 @@ def run_checker(
 
     if checker == "pyright":
         _write_dummy_pyright_config(package_path, rel_paths)
-        cmd = ["pyright", "--outputjson"]
+        cmd = [_resolve_binary("pyright"), "--outputjson"]
         cwd = package_path
     elif checker == "pyrefly":
         config_path = _write_dummy_pyrefly_config(package_path, rel_paths)
-        cmd = ["pyrefly", "check", "--config", str(config_path)]
+        cmd = [_resolve_binary("pyrefly"), "check", "--config", str(config_path)]
         cwd = package_path
     elif checker == "ty":
         config_path = _write_dummy_ty_config(package_path, rel_paths)
-        cmd = ["ty", "check", "--config-file", str(config_path)]
+        cmd = [_resolve_binary("ty"), "check", "--config-file", str(config_path)]
         cwd = package_path
     elif checker == "mypy":
         config_path = _write_dummy_mypy_config(package_path, rel_paths)
@@ -646,7 +653,7 @@ def run_checker(
     elif checker == "zuban":
         # zuban ignores files= from --config-file, so we must always pass
         # check paths as explicit positional arguments.
-        cmd = ["zuban", "check"]
+        cmd = [_resolve_binary("zuban"), "check"]
         if rel_paths:
             cmd.extend(rel_paths)
         else:
@@ -1326,12 +1333,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--local", type=Path, default=None,
         help="Path to a local directory to benchmark instead of cloning from GitHub",
     )
+    parser.add_argument(
+        "--checker-binary", type=str, default=None,
+        help="Path to a custom checker binary (overrides the default binary for the checker)",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Main entry point."""
     args = parse_args(argv)
+    global _CHECKER_BINARY_OVERRIDE
+    _CHECKER_BINARY_OVERRIDE = args.checker_binary
     run_benchmark(
         package_limit=args.packages,
         package_names=args.package_names,
